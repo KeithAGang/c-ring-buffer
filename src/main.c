@@ -30,7 +30,7 @@ void rb_init(RingBuffer *self, u8 *memory, u32 capacity, u32 slot_size) {
 void rb_print(const RingBuffer *self) {
   printf("==========================\n");
   printf("Ring Buffer State:\n");
-  printf("Buffer: %s\n", self->buf);
+  printf("Buffer: %p\n", (void *)self->buf);
 
   printf("Capacity: %u\n", self->capacity);
   printf("Slot Size: %u\n", self->slot_size);
@@ -38,6 +38,21 @@ void rb_print(const RingBuffer *self) {
   printf("Write Index: %u\n", self->write_idx);
 
   printf("==========================\n");
+}
+
+void rb_print_buffer_contents(RingBuffer *self) {
+
+  printf("Slots: ");
+
+  for (u32 i = 0; i < self->write_idx; i++) {
+    printf("[");
+    for (u32 j = 0; j < self->slot_size; j++) {
+      printf(" %02X ", self->buf[(i % self->capacity) * self->slot_size + j]);
+    }
+    printf("] ");
+  }
+
+  printf("\n");
 }
 
 bool rb_push(RingBuffer *self, u8 *data) {
@@ -76,25 +91,28 @@ int main(void) {
   printf("Initializing Values Into the buffer!\n");
 
   const u8 MAGIC_NUMBER = 42;
-  u8 value = 0;
+  u8 value[2] = {0};
 
   for (int i = 0; i < 11; i++) {
-    value = MAGIC_NUMBER + i - (i * 3);
-    if (!rb_push(&ring_buf, &value)) {
+    value[0] = MAGIC_NUMBER + i - (i * 3);
+    value[1] = value[0] + 3;
+    if (!rb_push(&ring_buf, value)) {
       printf("Buffer Full!\n");
       continue;
     }
     rb_print(&ring_buf);
   }
 
-  printf("Popping Values from The Buffer");
+  rb_print_buffer_contents(&ring_buf);
+
+  printf("Popping Values from The Buffer\n");
 
   for (int i = 0; i < 11; i++) {
-    if (!rb_pop(&ring_buf, &value)) {
+    if (!rb_pop(&ring_buf, value)) {
       printf("Buffer Empty!\n");
       break;
     }
-    printf("Value Obtained: { %d }\n", value);
+    printf("Value Obtained: { %d, %d }\n", value[0], value[1]);
   }
 
   return 0;
