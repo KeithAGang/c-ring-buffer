@@ -8,6 +8,8 @@ project(
   ],
 )
 
-sources = files('src/main.c')
+inc = include_directories('include')
 
-executable('ring_demo', sources)
+sources = files('src/main.c', 'src/message.c', 'src/ring.c')
+
+executable('ring_demo', sources, include_directories: inc)
