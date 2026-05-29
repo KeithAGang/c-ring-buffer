@@ -2,9 +2,9 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#include <include/message.h>
-#include <include/ring.h>
-#include <include/types.h>
+#include "message.h"
+#include "ring.h"
+#include "types.h"
 
 int main(void) {
   printf("Hello, World!\n");
