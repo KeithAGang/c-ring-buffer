@@ -1,4 +1,5 @@
 #include "ring.h"
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -42,7 +43,8 @@ bool rb_push(RingBuffer *self, u8 *data) {
     return false;
   }
 
-  memcpy(&self->buf[(self->write_idx % self->capacity) * self->slot_size], data,
+  u32 idx = atomic_fetch_add(&self->write_idx, 1);
+  memcpy(&self->buf[(idx % self->capacity) * self->slot_size], data,
          self->slot_size);
   self->write_idx += 1;
   return true;

@@ -22,11 +22,8 @@ void *producer(void *args) {
     msg.instruction = i * MAGIC_NUMBER + 7 - (MAGIC_NUMBER % 19);
     msg.type = i % 3;
     msg.sender_id = prod_args->sender_id;
-    if (!rb_push(prod_args->rb, (u8 *)&msg)) {
-      printf("Buffer Full!\n");
-      continue;
+    while (!rb_push(prod_args->rb, (u8 *)&msg)) {
     }
-    rb_print(prod_args->rb);
   }
   return NULL;
 }
@@ -34,14 +31,12 @@ void *producer(void *args) {
 void *consumer(void *args) {
   ProducerArgs *prod_args = (ProducerArgs *)args;
   Message msg = {0};
-  for (u32 i = 0; i < prod_args->rb->capacity; i++) {
-    if (!rb_pop(prod_args->rb, (u8 *)&msg)) {
-      printf("Buffer Empty!\n");
-      break;
+  for (u32 i = 0; i < 40; i++) {
+    while (!rb_pop(prod_args->rb, (u8 *)&msg)) {
+      // buffer empty, wait for producers
     }
-    printf(
-        "Value Obtained: { [%s], sender_id: uzr(%d) ==> instruction: [%d] }\n",
-        message_type_str(msg.type), msg.sender_id, msg.instruction);
+    printf("{ [%s] sender:%d instr:%d }\n", message_type_str(msg.type),
+           msg.sender_id, msg.instruction);
   }
   return NULL;
 }

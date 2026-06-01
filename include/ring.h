@@ -1,11 +1,13 @@
 #pragma once
+#include <stdatomic.h>
+
 #include "types.h"
 
 typedef struct {
   u8 *buf;
   u32 capacity;
   u32 slot_size;
-  u32 write_idx;
+  _Atomic u32 write_idx;
   u32 read_idx;
 
 } RingBuffer;
