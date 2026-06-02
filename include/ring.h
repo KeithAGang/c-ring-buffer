@@ -1,6 +1,7 @@
 #pragma once
 #include <bits/pthreadtypes.h>
 #include <pthread.h>
+#include <stdatomic.h>
 
 #include "types.h"
 
@@ -10,6 +11,7 @@ typedef struct {
   u32 slot_size;
   u32 write_idx;
   u32 read_idx;
+  _Atomic u32 seq;
   pthread_mutex_t lock;
 } RingBuffer;
 

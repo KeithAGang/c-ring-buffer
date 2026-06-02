@@ -1,5 +1,6 @@
 #include "ring.h"
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -8,6 +9,7 @@ void rb_init(RingBuffer *self, u8 *memory, u32 capacity, u32 slot_size) {
   self->capacity = capacity;
   self->slot_size = slot_size;
   self->read_idx = self->write_idx = 0;
+  self->seq = 0;
   pthread_mutex_init(&self->lock, NULL);
 }
 
@@ -49,9 +51,10 @@ bool rb_push(RingBuffer *self, u8 *data) {
     return false;
   }
 
+  self->seq++;
   memcpy(&self->buf[(self->write_idx % self->capacity) * self->slot_size], data,
          self->slot_size);
-  self->write_idx += 1;
+  self->seq++;
 
   pthread_mutex_unlock(&self->lock);
 
@@ -59,20 +62,29 @@ bool rb_push(RingBuffer *self, u8 *data) {
 }
 
 bool rb_pop(RingBuffer *self, u8 *destination) {
+  while (true) {
+    // step 1: wait for even seq
+    u32 seq_before;
+    do {
+      seq_before = atomic_load(&self->seq);
+    } while (seq_before & 1);
 
-  pthread_mutex_lock(&self->lock);
+    // step 2: check empty
+    if (self->write_idx == self->read_idx) {
+      return false;
+    }
 
-  if (self->write_idx == self->read_idx) {
-    pthread_mutex_unlock(&self->lock);
+    // step 3: read data into destination
+    memcpy(destination,
+           &self->buf[(self->read_idx % self->capacity) * self->slot_size],
+           self->slot_size);
 
-    return false;
+    // step 4: verify seq unchanged
+    u32 seq_after = atomic_load(&self->seq);
+    if (seq_after == seq_before) {
+      self->read_idx += 1; // only advance if read was clean
+      return true;
+    }
+    // seq changed — retry from step 1, read_idx unchanged
   }
-  memcpy(destination,
-         &self->buf[(self->read_idx % self->capacity) * self->slot_size],
-         self->slot_size);
-
-  self->read_idx += 1;
-  pthread_mutex_unlock(&self->lock);
-
-  return true;
 }
