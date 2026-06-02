@@ -1,5 +1,5 @@
 #include "ring.h"
-#include <stdatomic.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -8,6 +8,7 @@ void rb_init(RingBuffer *self, u8 *memory, u32 capacity, u32 slot_size) {
   self->capacity = capacity;
   self->slot_size = slot_size;
   self->read_idx = self->write_idx = 0;
+  pthread_mutex_init(&self->lock, NULL);
 }
 
 void rb_print(const RingBuffer *self) {
@@ -39,19 +40,31 @@ void rb_print_buffer_contents(RingBuffer *self) {
 }
 
 bool rb_push(RingBuffer *self, u8 *data) {
+
+  // Lock the buffer
+  pthread_mutex_lock(&self->lock);
+
   if ((self->write_idx - self->read_idx) == self->capacity) {
+    pthread_mutex_unlock(&self->lock);
     return false;
   }
 
-  u32 idx = atomic_fetch_add(&self->write_idx, 1);
-  memcpy(&self->buf[(idx % self->capacity) * self->slot_size], data,
+  memcpy(&self->buf[(self->write_idx % self->capacity) * self->slot_size], data,
          self->slot_size);
   self->write_idx += 1;
+
+  pthread_mutex_unlock(&self->lock);
+
   return true;
 }
 
 bool rb_pop(RingBuffer *self, u8 *destination) {
+
+  pthread_mutex_lock(&self->lock);
+
   if (self->write_idx == self->read_idx) {
+    pthread_mutex_unlock(&self->lock);
+
     return false;
   }
   memcpy(destination,
@@ -59,5 +72,7 @@ bool rb_pop(RingBuffer *self, u8 *destination) {
          self->slot_size);
 
   self->read_idx += 1;
+  pthread_mutex_unlock(&self->lock);
+
   return true;
 }

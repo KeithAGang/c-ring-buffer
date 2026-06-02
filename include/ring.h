@@ -1,5 +1,6 @@
 #pragma once
-#include <stdatomic.h>
+#include <bits/pthreadtypes.h>
+#include <pthread.h>
 
 #include "types.h"
 
@@ -7,9 +8,9 @@ typedef struct {
   u8 *buf;
   u32 capacity;
   u32 slot_size;
-  _Atomic u32 write_idx;
+  u32 write_idx;
   u32 read_idx;
-
+  pthread_mutex_t lock;
 } RingBuffer;
 
 void rb_init(RingBuffer *self, u8 *memory, u32 capacity, u32 slot_size);
