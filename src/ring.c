@@ -51,10 +51,12 @@ bool rb_push(RingBuffer *self, u8 *data) {
     return false;
   }
 
-  self->seq++;
+  atomic_store_explicit(&self->seq, self->seq + 1, memory_order_relaxed);
   memcpy(&self->buf[(self->write_idx % self->capacity) * self->slot_size], data,
          self->slot_size);
-  self->seq++;
+  self->write_idx += 1;
+  atomic_thread_fence(memory_order_release);
+  atomic_store_explicit(&self->seq, self->seq + 1, memory_order_release);
 
   pthread_mutex_unlock(&self->lock);
 
