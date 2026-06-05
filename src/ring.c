@@ -1,16 +1,22 @@
 #include "ring.h"
-#include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 
-void rb_init(RingBuffer *self, u8 *memory, u32 capacity, u32 slot_size) {
-  self->buf = memory;
-  self->capacity = capacity;
+void ch_init(Channel *self, RingBuffer *bufs, u8 *memory, u32 num_producers,
+             u32 capacity, u32 slot_size) {
   self->slot_size = slot_size;
-  self->read_idx = self->write_idx = 0;
-  self->seq = 0;
-  pthread_mutex_init(&self->lock, NULL);
+  self->capacity = capacity;
+  self->num_producers = num_producers;
+  self->bufs = bufs;
+
+  for (u32 i = 0; i < num_producers; i++) {
+    self->bufs[i].buf = memory + (i * capacity * slot_size);
+    self->bufs[i].capacity = capacity;
+    self->bufs[i].slot_size = slot_size;
+    self->bufs[i].write_idx = 0;
+    self->bufs[i].read_idx = 0;
+  }
 }
 
 void rb_print(const RingBuffer *self) {
@@ -23,6 +29,19 @@ void rb_print(const RingBuffer *self) {
   printf("Read Index: %u\n", self->read_idx);
   printf("Write Index: %u\n", self->write_idx);
 
+  printf("==========================\n");
+}
+
+void ch_print(const Channel *self) {
+  printf("==========================\n");
+  printf("Channel State:\n");
+  printf("Producers: %u\n", self->num_producers);
+  printf("Capacity:  %u\n", self->capacity);
+  printf("Slot Size: %u\n", self->slot_size);
+  for (u32 i = 0; i < self->num_producers; i++) {
+    printf("  Ring %u: write=%u read=%u\n", i, self->bufs[i].write_idx,
+           self->bufs[i].read_idx);
+  }
   printf("==========================\n");
 }
 
@@ -44,32 +63,30 @@ void rb_print_buffer_contents(RingBuffer *self) {
 bool rb_push(RingBuffer *self, u8 *data) {
 
   // Lock the buffer
-  pthread_mutex_lock(&self->lock);
 
   if ((self->write_idx - self->read_idx) == self->capacity) {
-    pthread_mutex_unlock(&self->lock);
     return false;
   }
 
-  atomic_store_explicit(&self->seq, self->seq + 1, memory_order_relaxed);
   memcpy(&self->buf[(self->write_idx % self->capacity) * self->slot_size], data,
          self->slot_size);
-  self->write_idx += 1;
-  atomic_thread_fence(memory_order_release);
-  atomic_store_explicit(&self->seq, self->seq + 1, memory_order_release);
+  // calculate new index first
+  u32 new_idx = (self->write_idx + 1);
 
-  pthread_mutex_unlock(&self->lock);
-
+  // then store it atomically with release ordering
+  atomic_store_explicit(&self->write_idx, new_idx, memory_order_release);
   return true;
 }
 
 bool rb_pop(RingBuffer *self, u8 *destination) {
   while (true) {
-    // step 1: wait for even seq
-    u32 seq_before;
-    do {
-      seq_before = atomic_load(&self->seq);
-    } while (seq_before & 1);
+
+    // step 1 acquire — guarantees we see all data written before producer's
+    // release
+    u32 w = atomic_load_explicit(&self->write_idx, memory_order_acquire);
+    if (w == atomic_load_explicit(&self->read_idx, memory_order_relaxed)) {
+      return false;
+    }
 
     // step 2: check empty
     if (self->write_idx == self->read_idx) {
@@ -81,12 +98,19 @@ bool rb_pop(RingBuffer *self, u8 *destination) {
            &self->buf[(self->read_idx % self->capacity) * self->slot_size],
            self->slot_size);
 
-    // step 4: verify seq unchanged
-    u32 seq_after = atomic_load(&self->seq);
-    if (seq_after == seq_before) {
-      self->read_idx += 1; // only advance if read was clean
-      return true;
-    }
+    u32 new_read_idx = self->read_idx + 1;
+    atomic_store_explicit(&self->read_idx, new_read_idx, memory_order_release);
+    return true;
+
     // seq changed — retry from step 1, read_idx unchanged
   }
+}
+
+bool ch_pop(Channel *self, u8 *destination) {
+  for (u32 i = 0; i < self->num_producers; i++) {
+    if (rb_pop(&self->bufs[i], destination)) {
+      return true;
+    }
+  }
+  return false;
 }

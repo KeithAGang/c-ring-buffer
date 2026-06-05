@@ -12,6 +12,10 @@ typedef struct {
   u8 sender_id;
 } ProducerArgs;
 
+typedef struct {
+  Channel *ch;
+} ConsumerArgs;
+
 void *producer(void *args) {
   ProducerArgs *prod_args = (ProducerArgs *)args;
 
@@ -29,10 +33,10 @@ void *producer(void *args) {
 }
 
 void *consumer(void *args) {
-  ProducerArgs *prod_args = (ProducerArgs *)args;
+  ConsumerArgs *cons_args = (ConsumerArgs *)args;
   Message msg = {0};
   for (u32 i = 0; i < 40; i++) {
-    while (!rb_pop(prod_args->rb, (u8 *)&msg)) {
+    while (!ch_pop(cons_args->ch, (u8 *)&msg)) {
       // buffer empty, wait for producers
     }
     printf("{ [%s] sender:%d instr:%d }\n", message_type_str(msg.type),
@@ -49,24 +53,25 @@ int main(void) {
   printf("offset type:        %zu\n", offsetof(Message, type));
   printf("offset sender_id:        %zu\n", offsetof(Message, sender_id));
 
-  RingBuffer ring_buf;
+  Channel chan;
+  RingBuffer rings[2];
   static const int CAPACITY = 10;
-  u8 memory[CAPACITY * sizeof(Message)] = {0};
+  u8 memory[2 * CAPACITY * sizeof(Message)] = {0};
 
-  rb_init(&ring_buf, memory, CAPACITY, sizeof(Message));
+  ch_init(&chan, rings, memory, 2, CAPACITY, sizeof(Message));
 
-  rb_print(&ring_buf);
+  ch_print(&chan);
 
-  ProducerArgs args = {.rb = &ring_buf, .sender_id = 99};
-  ProducerArgs args_2 = {.rb = &ring_buf, .sender_id = 43};
-  ProducerArgs args_3 = {.rb = &ring_buf, .sender_id = 0};
+  ProducerArgs args = {.rb = &chan.bufs[0], .sender_id = 99};
+  ProducerArgs args_2 = {.rb = &chan.bufs[1], .sender_id = 43};
+  ConsumerArgs cons_args = {.ch = &chan};
 
   pthread_t thread;
   pthread_t thread_2;
   pthread_t thread_3;
   pthread_create(&thread, NULL, producer, &args);
   pthread_create(&thread_2, NULL, producer, &args_2);
-  pthread_create(&thread_3, NULL, consumer, &args_3);
+  pthread_create(&thread_3, NULL, consumer, &cons_args);
   pthread_join(thread, NULL);
   pthread_join(thread_2, NULL);
   pthread_join(thread_3, NULL);
