@@ -4,43 +4,63 @@
 #include <stdio.h>
 
 #include "message.h"
+#include "pool.h"
 #include "ring.h"
 #include "types.h"
 
 typedef struct {
   RingBuffer *rb;
+  Pool *pool;
   u8 sender_id;
 } ProducerArgs;
 
 typedef struct {
   Channel *ch;
+  Pool *pool;
 } ConsumerArgs;
 
 void *producer(void *args) {
   ProducerArgs *prod_args = (ProducerArgs *)args;
 
   const u32 MAGIC_NUMBER = 42;
-  Message msg = {0};
 
   for (int i = 0; i < 20; i++) {
-    msg.instruction = i * MAGIC_NUMBER + 7 - (MAGIC_NUMBER % 19);
-    msg.type = i % 3;
-    msg.sender_id = prod_args->sender_id;
-    while (!rb_push(prod_args->rb, (u8 *)&msg)) {
+    // get a slot from the pool
+    u32 h = pool_alloc(prod_args->pool);
+    while (h == INVALID_HANDLE) {
+      h = pool_alloc(prod_args->pool); // pool full, retry
     }
+
+    Message *slot = pool_get(prod_args->pool, h);
+
+    // push the handle (4 bytes), not the message
+   
+      slot->instruction = i * MAGIC_NUMBER + 7 - (MAGIC_NUMBER % 19);
+      slot->type = i % 3;
+      slot->sender_id = prod_args->sender_id;
+      while (!rb_push(prod_args->rb, (u8 *)&h)) {
+      }
+    
   }
   return NULL;
 }
 
 void *consumer(void *args) {
   ConsumerArgs *cons_args = (ConsumerArgs *)args;
-  Message msg = {0};
+
   for (u32 i = 0; i < 40; i++) {
-    while (!ch_pop(cons_args->ch, (u8 *)&msg)) {
-      // buffer empty, wait for producers
+    // pop the handle (4 bytes)
+    u32 h;
+    while (!ch_pop(cons_args->ch, (u8 *)&h)) {
     }
-    printf("{ [%s] sender:%d instr:%d }\n", message_type_str(msg.type),
-           msg.sender_id, msg.instruction);
+
+    // read directly from the pool slot
+    Message *slot = pool_get(cons_args->pool, h);
+    printf("{ [%s] sender:%d instr:%d }\n", message_type_str(slot->type),
+           slot->sender_id, slot->instruction);
+
+    // return the slot to the pool
+    pool_free(cons_args->pool, h);
   }
   return NULL;
 }
@@ -56,15 +76,18 @@ int main(void) {
   Channel chan;
   RingBuffer rings[2];
   static const int CAPACITY = 10;
-  u8 memory[2 * CAPACITY * sizeof(Message)] = {0};
+  u8 memory[2 * CAPACITY * sizeof(u32)] = {0};
 
-  ch_init(&chan, rings, memory, 2, CAPACITY, sizeof(Message));
+  Pool pool;
+  pool_init(&pool);
+
+  ch_init(&chan, rings, memory, 2, CAPACITY, sizeof(u32));
 
   ch_print(&chan);
 
-  ProducerArgs args = {.rb = &chan.bufs[0], .sender_id = 99};
-  ProducerArgs args_2 = {.rb = &chan.bufs[1], .sender_id = 43};
-  ConsumerArgs cons_args = {.ch = &chan};
+  ProducerArgs args = {.rb = &chan.bufs[0], .sender_id = 99, .pool = &pool};
+  ProducerArgs args_2 = {.rb = &chan.bufs[1], .sender_id = 43, .pool = &pool};
+  ConsumerArgs cons_args = {.ch = &chan, .pool = &pool};
 
   pthread_t thread;
   pthread_t thread_2;

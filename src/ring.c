@@ -88,10 +88,6 @@ bool rb_pop(RingBuffer *self, u8 *destination) {
       return false;
     }
 
-    // step 2: check empty
-    if (self->write_idx == self->read_idx) {
-      return false;
-    }
 
     // step 3: read data into destination
     memcpy(destination,

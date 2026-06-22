@@ -12,6 +12,6 @@ threads_dep = dependency('threads')
 
 inc = include_directories('include')
 
-sources = files('src/main.c', 'src/message.c', 'src/ring.c')
+sources = files('src/main.c', 'src/message.c', 'src/ring.c', 'src/pool.c')
 
 executable('ring_demo', sources, include_directories: inc, dependencies: threads_dep)
